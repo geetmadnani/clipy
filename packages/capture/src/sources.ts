@@ -221,6 +221,14 @@ export interface AvfoundationDevices {
   audio: { index: number; name: string }[];
 }
 
+/**
+ * FFmpeg 9.1 and later end each camera and microphone line with the device's
+ * unique ID, and a USB device's serial number after it:
+ * `[0] MacBook Air Microphone  [uid:BuiltInMicrophoneDevice]`. Neither is part
+ * of the name. (Screens are listed as before, as `Capture screen N`.)
+ */
+const AVFOUNDATION_DEVICE_IDS = /\s+\[uid:.*\]$/;
+
 /** `ffmpeg -f avfoundation -list_devices true -i ""` (stderr). */
 export function parseAvfoundationDevices(text: string): AvfoundationDevices {
   const out: AvfoundationDevices = { video: [], audio: [] };
@@ -230,7 +238,7 @@ export function parseAvfoundationDevices(text: string): AvfoundationDevices {
     else if (/AVFoundation audio devices/i.test(line)) section = "audio";
     else if (section) {
       const m = /\]\s*\[(\d+)\]\s+(.+?)\s*$/.exec(line);
-      if (m) out[section].push({ index: Number(m[1]), name: m[2] });
+      if (m) out[section].push({ index: Number(m[1]), name: m[2].replace(AVFOUNDATION_DEVICE_IDS, "") });
     }
   }
   return out;

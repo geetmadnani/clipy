@@ -3,6 +3,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { ClipyWordmark } from "../components/ClipyWordmark";
+import { MeetingPanel, useMeeting } from "../components/MeetingPanel";
 import { Icon } from "../components/recorder/ui";
 import { followSystemLook } from "../lib/recorderLook";
 import { isWindows } from "../lib/platform";
@@ -23,9 +24,12 @@ import {
   readLocalRecording,
   renameLocalRecording,
   revealLocalRecordingFile,
+  saveLocalRecordingVideo,
+  showLocalLibrary,
   updateOpenLocalArec,
   type LocalRecordingDto,
 } from "../lib/bridge";
+import { suggestedName } from "./Library";
 
 function clock(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
@@ -96,9 +100,12 @@ export default function Viewer() {
   const openedAutomatically = useMemo(() => params.get("auto") === "1", [params]);
   const [recording, setRecording] = useState<LocalRecordingDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [revealError, setRevealError] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
   const [position, setPosition] = useState(0);
   const [copied, setCopied] = useState(false);
   const [transcriptCopied, setTranscriptCopied] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [autoOpen, setAutoOpen] = useState<"on" | "turningOff" | "off" | "dismissed">("on");
@@ -107,6 +114,14 @@ export default function Viewer() {
   const [renameDraft, setRenameDraft] = useState("");
   const [savingRename, setSavingRename] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
+  // A meeting recording opens on its notes; the moments and the plain
+  // transcript stay one tab away.
+  const loadedMeeting = useMeeting(id);
+  const [meetingOverride, setMeetingOverride] = useState<typeof loadedMeeting>(undefined);
+  const meeting = meetingOverride ?? loadedMeeting;
+  const [tab, setTab] = useState<"meeting" | "recording" | null>(null);
+  useEffect(() => setMeetingOverride(undefined), [loadedMeeting]);
+  const shownTab = tab ?? (meeting ? "meeting" : "recording");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
   const lineButtonRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
@@ -333,12 +348,46 @@ export default function Viewer() {
     window.setTimeout(() => setCopied(false), 1500);
   };
 
+  const revealArec = async () => {
+    if (!recording || revealing) return;
+    setRevealing(true);
+    setRevealError(null);
+    try {
+      await revealLocalRecordingFile(recording.arecPath);
+    } catch (err) {
+      setRevealError(String(err));
+    } finally {
+      setRevealing(false);
+    }
+  };
+
   // One line per transcript line, with its timestamp, as shown in the list.
   const copyTranscript = async () => {
     if (lines.length === 0) return;
     await writeText(lines.map((line) => `[${clock(line.startMs)}] ${line.text}`).join("\n"));
     setTranscriptCopied(true);
     window.setTimeout(() => setTranscriptCopied(false), 1500);
+  };
+
+  // One MP4 with a readable name, wherever the user picks: the way to send
+  // a local recording to someone (Teams, a OneDrive or Dropbox folder).
+  const saveVideo = async () => {
+    if (!recording) return;
+    setSaveState("saving");
+    try {
+      const saved = await saveLocalRecordingVideo(
+        recording.id,
+        suggestedName({ title: recording.title ?? null, updatedAtMs: recording.recordedAtMs || Date.now() }),
+      );
+      setSaveState(saved ? "saved" : "idle");
+      if (saved) {
+        void revealLocalRecordingFile(saved.path).catch(() => {});
+        window.setTimeout(() => setSaveState("idle"), 2500);
+      }
+    } catch {
+      setSaveState("failed");
+      window.setTimeout(() => setSaveState("idle"), 4000);
+    }
   };
 
   const stopOpening = async () => {
@@ -492,10 +541,27 @@ export default function Viewer() {
         </button>
         <button
           type="button"
-          onClick={() => void revealLocalRecordingFile(recording.arecPath).catch(() => {})}
-          className="rounded-full bg-row px-4 py-2 text-[13px] font-semibold hover:bg-row-hover"
+          onClick={() => void saveVideo()}
+          disabled={saveState === "saving"}
+          className="rounded-full bg-row px-4 py-2 text-[13px] font-semibold hover:bg-row-hover disabled:opacity-50"
+        >
+          {saveState === "saving" ? t("saving") : saveState === "saved" ? t("saved") : saveState === "failed" ? t("saveFailed") : t("saveVideo")}
+        </button>
+        <button
+          type="button"
+          onClick={() => void revealArec()}
+          disabled={revealing}
+          aria-describedby={revealError ? "recording-reveal-error" : undefined}
+          className="rounded-full bg-row px-4 py-2 text-[13px] font-semibold hover:bg-row-hover disabled:opacity-50"
         >
           {isWindows ? t("showInExplorer") : t("showInFinder")}
+        </button>
+        <button
+          type="button"
+          onClick={() => void showLocalLibrary(recording.id).catch(() => {})}
+          className="rounded-full px-3 py-2 text-[13px] font-semibold text-ink-secondary hover:bg-row hover:text-ink-text"
+        >
+          {t("allRecordings")}
         </button>
         <div ref={shortcutsWrapRef} className="relative">
           <button
@@ -540,6 +606,12 @@ export default function Viewer() {
           )}
         </div>
       </header>
+
+      <div id="recording-reveal-error" role="alert">
+        {revealError && (
+          <p className="border-b border-subtle px-6 py-2 text-[13px] text-status-error">{revealError}</p>
+        )}
+      </div>
 
       {openedAutomatically && autoOpen !== "dismissed" && (
         <div className="flex items-center gap-3 border-b border-subtle bg-note px-6 py-2 text-[12px] text-note-ink">
@@ -593,6 +665,28 @@ export default function Viewer() {
           }}
           className="flex w-[380px] shrink-0 flex-col overflow-y-auto border-l border-subtle"
         >
+          {meeting && (
+            <div role="tablist" className="sticky top-0 z-10 flex gap-1 border-b border-subtle bg-sheet-bg px-5 py-2">
+              {(["meeting", "recording"] as const).map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="tab"
+                  aria-selected={shownTab === name}
+                  onClick={() => setTab(name)}
+                  className={`rounded-full px-3 py-1 text-[12px] font-semibold ${
+                    shownTab === name ? "bg-sheet-link-soft text-sheet-link" : "text-ink-secondary hover:bg-row"
+                  }`}
+                >
+                  {name === "meeting" ? t("meeting.tab") : t("meeting.recordingTab")}
+                </button>
+              ))}
+            </div>
+          )}
+          {meeting && shownTab === "meeting" ? (
+            <MeetingPanel id={id} dto={meeting} position={position} seek={seek} onChange={(next) => setMeetingOverride(next)} />
+          ) : (
+          <>
           {recording.frames.length > 0 && (
             <div className="border-b border-subtle px-5 py-4">
               <h2 className="pb-3 text-[13px] font-bold uppercase tracking-wide text-ink-secondary">{t("keyMoments")}</h2>
@@ -727,6 +821,8 @@ export default function Viewer() {
               </>
             )}
           </div>
+          </>
+          )}
         </aside>
       </div>
     </main>

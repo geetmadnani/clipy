@@ -132,6 +132,10 @@ its referenced screenshots and video. Gemini CLI users can install the same
 public-domain (CC0) spec and an MIT validator, so any tool can write it and
 any agent can read it.
 
+See the [annotated AREC walkthrough](docs/arec-walkthrough.md) for a
+section-by-section tour of a
+[sample `recording.arec`](docs/examples/sample/recording.arec).
+
 ## What Clipy is
 
 <img src=".github/assets/bug-recording.png" alt="Clipy recording a checkout bug in Chrome, with the camera bubble and drawing tools">
@@ -287,6 +291,33 @@ Hosted providers work the same way (`openrouter`, `openai`, `gemini`, `groq`)
 with `CLIPY_MODEL_API_KEY`, or save the choice with
 `clipy local setup --model-provider ...`.
 
+### Troubleshooting
+
+Start with `clipy doctor --local`. It checks local mode only, makes no request
+to Clipy, and prints a fix hint for anything that is missing. The CLI needs
+Node.js 18.17 or newer (`node --version`).
+
+- **`no X display to record: DISPLAY is unset`** (Linux servers, containers
+  and CI). There is no screen to capture. To record a private virtual display
+  instead, run `clipy record --local --virtual-display --max 30`. It needs
+  ffmpeg with x11grab, Xvfb, xauth, libxtst6 and Python 3 (on Ubuntu:
+  `sudo apt-get install ffmpeg xvfb xauth libxtst6 python3`). To record a real
+  screen, run the command from a desktop session, or point `--x-display :N`
+  at the display. To record a web page rather than a screen, use `--url`.
+- **`no speech model downloaded`, or the speech engine is not installed.**
+  On-device transcription needs two one-time downloads:
+  `clipy models download english-fast` (about 104 MB; `multilingual` is about
+  161 MB) and `clipy speech install` (about 35 MB). `clipy doctor --local`
+  shows which one is missing. To skip the downloads, transcribe with your own
+  key instead: `clipy local setup --transcribe openai --transcribe-key -`.
+- **`0 transcript segments`.** Microphone capture is off unless you pass
+  `--mic`, so a take without it has no speech to transcribe. Record again
+  with `--mic`.
+- **`--out ... is not empty`.** Clipy does not write into a folder that
+  already holds files. Choose a new folder, or add `--force` to replace the
+  take that is there. Without `--out`, each take gets its own folder under
+  `~/clipy/recordings/`.
+  
 ### Deployment options
 
 | Method | Best for |
@@ -304,7 +335,6 @@ pnpm.
 ```bash
 cd desktop
 pnpm install --frozen-lockfile
-pnpm tauri:icon         # once: generates the app icons
 pnpm setup:native-deps  # macOS, once: downloads the FFmpeg framework
 pnpm tauri:dev          # run it
 pnpm tauri:build        # build the app bundle or installer
@@ -343,6 +373,8 @@ take an agent starts asks for your consent in the app.
 so nothing leaves your machine and no key is needed. It prints each moment's
 time, source and caption (the planner calls the caption `reason`).
 
+You need Node.js 20.19 or newer and pnpm. Run the commands from the repository root.
+
 ```bash
 pnpm install
 pnpm build
@@ -358,7 +390,7 @@ see how `planMoments` is called.
 
 | Path | What it does |
 | --- | --- |
-| `desktop/` | The Clipy desktop app for macOS and Windows. |
+| `desktop/` | The Clipy desktop app for macOS and Windows, including [meeting notes](docs/meetings.md): who said what on a call, a summary, decisions and action items, with no bot in the call. |
 | `packages/moments` | Picks the moments worth a screenshot. Rules on your machine find highlights, drawings, clicks and pauses; with a model it also finds what you pointed at while talking. |
 | `packages/config` | Settings: which model picks spoken moments and how recordings are transcribed, from a config file and env vars. |
 | `packages/capture` | Records the screen with ffmpeg on macOS, Windows and Linux, with a pointer and click sidecar where the OS allows it. |
@@ -381,6 +413,7 @@ running on your machine with Ollama or LM Studio.
 | A model provider (OpenRouter, OpenAI, Gemini, Groq or a custom URL) | The transcript text, the labels of what you clicked, and a bounded sample of pointer and key events go to that provider, under its terms. Video and screenshots do not. With OpenRouter, requests also name the app (`HTTP-Referer: https://clipy.online`, `X-Title: Clipy`), as OpenRouter asks apps to. |
 | On-device transcription | Nothing: the audio stays on your machine. |
 | A transcription key (OpenAI, Groq, Deepgram, AssemblyAI, ElevenLabs, Gemini or Rev.ai) | The audio goes to that provider, under its terms. |
+| Meeting notes from a model provider | The meeting transcript, with speaker names, goes to that provider, under its terms. With Ollama or LM Studio, nothing leaves your machine. See [meeting notes](docs/meetings.md#where-your-data-goes). |
 
 ## Contribute
 

@@ -34,14 +34,19 @@ reproducible setup is below. Linux compiles but does not record yet (see
 ```bash
 cd desktop
 pnpm install --frozen-lockfile
-pnpm tauri:icon       # once: generates the app icons from src-tauri/app-icon.svg
 pnpm setup:native-deps  # once: macOS downloads the FFmpeg framework, Linux links the system FFmpeg
 pnpm tauri:dev        # run it
 pnpm tauri:build      # build the app bundle or installer
 ```
 
 On macOS, `pnpm tauri:build` writes `Clipy Local.app` and the `.dmg` installer
-under `src-tauri/target/release/bundle/`.
+under `src-tauri/target/release/bundle/`. Open the `.dmg` and drag Clipy Local
+to Applications to use it day to day. `pnpm tauri:dev` runs the app outside a
+bundle, so macOS asks for Screen Recording and microphone access on behalf of
+your terminal instead of Clipy Local.
+
+The first `pnpm tauri:dev` or `pnpm tauri:build` generates the app icons from
+`src-tauri/app-icon.svg`; `pnpm tauri:icon` does it on its own.
 
 The local edition is the default: `cargo build` and `pnpm tauri:build` need no
 feature flags, and `src-tauri/tauri.conf.json` is the local edition's config
@@ -147,12 +152,13 @@ pnpm test
 node --test scripts/*.test.mjs   # tests that need macOS skip themselves elsewhere
 ```
 
-**The three standalone crates**, exactly as CI runs them on macOS and
+**The four standalone crates**, exactly as CI runs them on macOS and
 Windows. They are pure Rust; `clipy-local-stt` is tested without its default
 features, which build the sherpa-onnx engine:
 
 ```bash
 (cd src-tauri/crates/clipy-local-edition && cargo test --locked)
+(cd src-tauri/crates/clipy-local-meetings && cargo test --locked)
 (cd src-tauri/crates/clipy-local-moments && cargo test --locked)
 (cd src-tauri/crates/clipy-local-stt && cargo test --locked --no-default-features)
 ```
@@ -223,13 +229,21 @@ Everything, unless you choose otherwise in Settings:
 | No model provider, on-device transcription | Nothing. |
 | A model provider for spoken moments (OpenRouter, OpenAI, Gemini, Groq or a custom URL) | The transcript text, the labels of what you clicked and a bounded sample of pointer and key events go to that provider. Video and screenshots do not. With OpenRouter, requests also name the app (`HTTP-Referer: https://clipy.online`, `X-Title: Clipy`). |
 | Ollama or LM Studio | Nothing: the model runs on your machine. |
-| A transcription key (OpenAI, Groq, Deepgram, AssemblyAI, ElevenLabs or Gemini) | The audio goes to that provider. |
+| A transcription key (OpenRouter, OpenAI, Groq, Deepgram, AssemblyAI, ElevenLabs or Gemini) | The audio goes to that provider. With OpenRouter it goes to openrouter.ai, which passes it to the transcription model you name (Whisper large v3 turbo unless you pick another). |
 
-macOS transcribes with Apple's on-device speech recognition; on macOS 26 and
-later, macOS may download Apple's speech model for your language the first
-time (no audio is sent). On Windows you
-download a speech model once ("English, fast" or "All languages") or use your
-own transcription key. Clipy Local has no telemetry.
+macOS transcribes with Apple's on-device speech recognition unless you choose
+a provider with your own key in Settings, Preferences, AI and transcription;
+on macOS 26 and later, macOS may download Apple's speech model for your
+language the first time (no audio is sent). On Windows Clipy Local downloads its speech model by
+itself, once, a few seconds after it first starts: "English, fast" (about
+104 MB, from GitHub) on a PC set to English, "All languages" (about 161 MB,
+from Hugging Face) on a PC set to another language. The download fetches the
+model files only; no audio or recording is sent. A take that ends before the
+download finishes waits for it, so the first recording has a transcript too.
+Cancel the download or remove the model in Settings and it stops downloading
+by itself. Instead of a model you can choose a provider with your own key,
+OpenRouter included, in Settings, Preferences, AI and transcription. Clipy Local
+has no telemetry.
 
 ## Contributing
 
